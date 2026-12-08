@@ -93,6 +93,34 @@ async function harness(empty=false,savedState=null,{freshTab=false,intercept=nul
   let count=0;const check=async(name,fn)=>{await fn();count++;console.log('PASS '+name);};
   const h=await harness(),{w,q,run}=h;
   try{
+    await check('a delayed edit opener cannot steal a newer editor or reopen after navigation',async()=>{
+      let unblock,hold=false;const peer=await harness(false,null,{intercept:async({route})=>{
+        if(route==='/edit-sessions'&&hold){hold=false;await new Promise(resolve=>unblock=resolve);}
+      }});
+      try{
+        peer.run("go('windows')");hold=true;const first=peer.run("openWindowsElements('User','Earlier')");await tick();
+        await peer.run("openWindowsElements('User','Later')");const input=peer.q('.element-input');input.focus();input.value='new draft';input.dispatchEvent(new peer.w.Event('input',{bubbles:true}));
+        unblock();await first;assert.strictEqual(peer.q('.element-input'),input);assert.equal(input.value,'new draft');assert.equal(peer.w.document.activeElement,input);
+        peer.run('closeModal()');hold=true;const afterNav=peer.run("openWindowsElements('User','Earlier')");await tick();peer.run("go('history')");unblock();await afterNav;
+        assert(!peer.q('#modal.open'));assert.equal(peer.counts().executeCount,0);
+      }finally{unblock?.();peer.close();}
+    });
+    await check('cancelling while an edit patch or preview is in flight never restores the cancelled modal',async()=>{
+      for(const phase of ['patch','plan']){
+        let unblock;const peer=await harness(false,null,{intercept:async({route,method})=>{
+          if(phase==='patch'?route.startsWith('/edit-sessions/')&&method==='PATCH':route==='/plans')await new Promise(resolve=>unblock=resolve);
+        }});
+        try{
+          await peer.run("openWindowsElements('User','Path')");const input=peer.q('.element-input');input.value='cancel fixture';input.dispatchEvent(new peer.w.Event('input',{bubbles:true}));
+          peer.q('#applyElements').click();await tick();assert(unblock);assert(peer.q('.elements-body').inert);peer.q('#cancelDialog').click();
+          unblock();await tick();assert(!peer.q('#modal.open'));assert(!peer.run('manualReview'));assert.equal(peer.counts().executeCount,0);
+          if(phase==='patch')assert(!peer.calls.some(c=>c.route==='/plans'));
+        }finally{unblock?.();peer.close();}
+      }
+    });
+    await check('Escape closing a dropdown preserves the trigger focus',async()=>{
+      q('#planButton').click();const menu=q('#planMenu .option');menu.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));assert.strictEqual(w.document.activeElement,q('#planButton'));assert(!q('#modal.open'));
+    });
     await check('direct editor keeps the exact snapshot name and targets the clicked occurrence',async()=>{
       const state=initial();
       state.snapshots=[{...state.snapshots[0],name:'Mix|Child',raw:'A;A;;B'}, {...state.snapshots[0],name:'Mix',raw:'other'}, {...state.snapshots[0],scope:'System',name:'Mix|Child',raw:'system'}];
@@ -113,10 +141,10 @@ async function harness(empty=false,savedState=null,{freshTab=false,intercept=nul
     await check('rapid selection input is ordered and preserves textarea/caret during acknowledgement',async()=>{const input=q('.vinput');input.focus();input.value='B';input.dispatchEvent(new w.Event('input',{bubbles:true}));input.value='B;C';input.dispatchEvent(new w.Event('input',{bubbles:true}));input.setSelectionRange(2,2);await run('flushInputs()');assert.strictEqual(q('.vinput'),input);assert.equal(input.selectionStart,2);assert.equal(h.state().apps[0].profiles[0].vars[0].selectedRaw,'B;C');assert.deepEqual(h.calls.filter(c=>c.route.startsWith('/selections/')).map(c=>c.body.raw),['B','B;C']);});
     await check('preview renders authoritative receipt; review and execute require separate clicks',async()=>{await run("showPreview('应用','验收',[{app:0,profile:'稳定',varIdx:0}])");assert(q('[data-preview-index]'));await run('confirmPreview()');assert.equal(h.counts().executeCount,0);assert.equal(q('#confirmDialog').textContent,'执行已审阅计划');await run('confirmPreview()');assert.equal(h.counts().executeCount,1);assert(!q('#modal').classList.contains('open'));});
     await check('review replacement plan never executes in same click',async()=>{await run("showPreview('应用','更新验收',[{app:0,profile:'稳定',varIdx:0}])");h.set({updateReview:true});const before=h.counts().executeCount;await run('confirmPreview()');assert.equal(h.counts().executeCount,before);assert(q('#previewVersionStatus').textContent.includes('更新'));assert.equal(q('#confirmDialog').textContent,'审阅此计划');run('closeModal()');});
-    await check('HTTP 200 rejected review remains visible and does not execute',async()=>{await run("showPreview('应用','拒绝验收',[{app:0,profile:'稳定',varIdx:0}])");h.set({rejectReview:true});await run('confirmPreview()');assert(q('#previewDecisionHint').textContent.includes('拒绝'));h.set({rejectReview:false});run('closeModal()');});
+    await check('HTTP 200 rejected review remains visible and does not execute',async()=>{await run("showPreview('应用','拒绝验收',[{app:0,profile:'稳定',varIdx:0}])");h.set({rejectReview:true});await run('confirmPreview()');assert(q('#previewDecisionHint').textContent.includes('拒绝'));h.set({rejectReview:false});await run('confirmPreview()');assert(q('#previewDecisionHint').textContent.includes('审阅凭据已就绪'));run('closeModal()');});
     await check('lost execute acknowledgement reconciles by original key without resend',async()=>{await run("showPreview('应用','网络验收',[{app:0,profile:'稳定',varIdx:0}])");await run('confirmPreview()');const before=h.counts().executeCount;h.set({loseExecution:true});await run('confirmPreview()');assert.equal(h.counts().executeCount,before+1);const lookup=h.calls.findIndex(c=>c.route.startsWith('/operations/by-key/'));assert(lookup>=0);assert(h.calls.slice(lookup+1).some(c=>c.route==='/bootstrap'));assert.equal(w.ProductRuntime.pendingKey(),null);});
     await check('Ctrl+S uses managed conditional save',async()=>{w.document.dispatchEvent(new w.KeyboardEvent('keydown',{key:'s',ctrlKey:true,bubbles:true}));await tick();await run('API.flush()');assert(h.calls.some(c=>c.route.endsWith('/save')&&c.body.expectedRevision));});
-    await check('manual edit cancellation restores original DOM, ghost rows and draft text',async()=>{await run("openWindowsElements('User','Path')");const input=q('.element-input');input.value='manual draft';input.dispatchEvent(new w.Event('input',{bubbles:true}));const editor=q('.element-dialog');q('#applyElements').click();await tick();assert(q('.preview-dialog'));run('closeModal()');await tick();assert.strictEqual(q('.element-dialog'),editor);assert.equal(q('.element-input').value,'manual draft');run('closeModal()');});
+    await check('manual edit cancellation restores original DOM, ghost rows and draft text',async()=>{await run("openWindowsElements('User','Path')");const input=q('.element-input');input.value='manual draft';input.dispatchEvent(new w.Event('input',{bubbles:true}));const editor=q('.element-dialog');q('#applyElements').click();await tick();assert(q('.preview-dialog'));run('closeModal()');await tick();assert.strictEqual(q('.element-dialog'),editor);assert.equal(q('.element-input').value,'manual draft');assert.strictEqual(w.document.activeElement,input);run('closeModal()');});
     await check('async edit-session failure retains full editor and draft',async()=>{await run("openWindowsElements('User','Path')");const input=q('.element-input');input.value='preserved';input.dispatchEvent(new w.Event('input',{bubbles:true}));h.set({failEdit:true});q('#applyElements').click();await tick();assert(q('.element-dialog'));assert.equal(q('.element-input').value,'preserved');assert(q('#elementValidation').textContent.includes('STALE'));h.set({failEdit:false});run('closeModal()');});
     await check('manual preview follows frozen occurrence audit for duplicates, empty rows, ADD/REMOVE/REPLACE/MOVE',async()=>{
       const elements=[
@@ -428,7 +456,8 @@ async function harness(empty=false,savedState=null,{freshTab=false,intercept=nul
     }});
     try{
       armed=true;
-      const pending=[peer.run("openWindowsElements('User','Path')"),peer.run("showPreview('应用','延迟预览',[{app:0,profile:'稳定',varIdx:0}])"),peer.run("(async()=>{const data=await API.request('/bootstrap');acceptBootstrap(data);render();renderOperationStatus();})().catch(report)")];
+      const editing=peer.run("openWindowsElements('User','Path')");await tick();
+      const pending=[editing,peer.run("showPreview('应用','延迟预览',[{app:0,profile:'稳定',varIdx:0}])"),peer.run("(async()=>{const data=await API.request('/bootstrap');acceptBootstrap(data);render();renderOperationStatus();})().catch(report)")];
       await tick();assert(peer.calls.some(c=>c.route==='/edit-sessions'));assert(peer.calls.some(c=>c.route==='/plans'));assert(peer.calls.some(c=>c.route.startsWith('/events?')));
       const staleQuit=peer.q('#quitBtn'),staleRefresh=peer.q('#refreshBtn');assert.equal(await peer.run('requestQuit()'),true);const closedMarkup=peer.q('#screen').innerHTML,callCount=peer.calls.length;
       releases.splice(0).forEach(resolve=>resolve());await Promise.all(pending);await tick();

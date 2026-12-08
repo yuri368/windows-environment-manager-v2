@@ -590,6 +590,9 @@ const API={...runtime,
 let productState=null,configVersion=0,configAckVersion=0,draftTimer=null,draftNeeded=false,draftPromise=null;
 let selectionSequence=0,projectionEpoch=0,projectionTimer=null,refreshPromise=null,refreshTimer=null;
 let previewSequence=0,manualReview=null,booted=false;
+// All asynchronous dialog openers share one navigation generation. A newer
+// click, Escape, or page change cancels presentation, not a recorded write.
+const currentDialogRequest=seq=>seq===previewSequence&&quitPhase==='open';
 const pendingSelections=new Map(),projections=new Map();
 function report(error){if(quitPhase==='closed')return;notify(error?.message||String(error));console.error(error);}
 function safely(promise){Promise.resolve(promise).catch(report);}
@@ -846,11 +849,11 @@ function rowsFromReceipt(receipt){
 }
 async function showPreview(kind,title,targets){return openPlanPreview({kind:kind==='撤销'?'undo':'apply',recordIds:targetRecordIds(targets)},title,targets);}
 async function openPlanPreview(intent,title,targets=[]){
-  const seq=++previewSequence;
-  try{await flushInputs();if(quitPhase!=='open')return;if(intent.kind==='apply'&&workingApps.some(a=>a.profiles.some(p=>p.vars.some(v=>intent.recordIds?.includes(v.recordId)&&unsupportedTarget(v)))))throw new Error('计划包含不支持的原生类型，只读，不能应用。');const receipt=await API.request('/plans',{method:'POST',body:intent});if(quitPhase!=='open'||seq!==previewSequence)return;
-    lastDialogFocus=document.activeElement;closeDropdowns();modalAction={intent,title,kind:intent.kind==='undo'?'撤销':'应用',targets,receipt,rows:rowsFromReceipt(receipt),version:receipt.version,reviewToken:null,renderedRevision:productState.workspace.revision};
+  const seq=++previewSequence,launcher=document.activeElement;
+  try{await flushInputs();if(!currentDialogRequest(seq))return;if(intent.kind==='apply'&&workingApps.some(a=>a.profiles.some(p=>p.vars.some(v=>intent.recordIds?.includes(v.recordId)&&unsupportedTarget(v)))))throw new Error('计划包含不支持的原生类型，只读，不能应用。');const receipt=await API.request('/plans',{method:'POST',body:intent});if(quitPhase!=='open'||seq!==previewSequence)return;
+    lastDialogFocus=launcher;closeDropdowns();modalAction={intent,title,kind:intent.kind==='undo'?'撤销':'应用',targets,receipt,rows:rowsFromReceipt(receipt),version:receipt.version,reviewToken:null,renderedRevision:productState.workspace.revision};
     mountPreview();
-  }catch(error){if(manualReview)restoreManual(false);report(error);}
+  }catch(error){if(!currentDialogRequest(seq))return;if(manualReview)restoreManual(false);report(error);}
 }
 function mountPreview(){
   if(quitPhase!=='open')return;
@@ -874,6 +877,7 @@ function renderPreview(){
   decorateValueStreams(body);body.scrollTop=scroll;
   const blocked=receipt.status==='blocked'||rows.some(r=>r.plan.valid===false||r.needsOrdering);
   $('confirmDialog').disabled=blocked||action.busy||!!API.pendingKey()||productState.capabilities.execute===false;
+  $('cancelDialog').textContent=manualReview?'返回编辑':'取消';
   $('confirmDialog').textContent=action.busy?'正在处理…':action.reviewToken?'执行已审阅计划':'审阅此计划';
   $('previewDecisionHint').textContent=action.error|| (API.pendingKey()?'执行结果待对账，请先查询原操作。':blocked?'请处理目标冲突或完成自定义排序。':action.reviewToken?'审阅凭据已就绪。再次点击执行此版本的计划。':'请核对全部目标，再点击审阅；审阅不会写入环境。');
   $('previewVersionStatus').textContent=action.updated?'预览已更新，请重新审阅。':'';
@@ -882,7 +886,7 @@ function refreshPreview(){if(modalAction?.invalidated&&!modalAction.busy){modalA
 function replacePreview(action,receipt){action.receipt=receipt;action.rows=rowsFromReceipt(receipt);action.version=receipt.version;action.reviewToken=null;action.updated=true;action.invalidated=false;action.renderedRevision=productState.workspace.revision;action.error=null;renderPreview();}
 async function confirmPreview(){
   const action=modalAction;if(!action||action.busy||$('confirmDialog').disabled)return;
-  action.busy=true;renderPreview();
+  action.busy=true;action.error=null;renderPreview();
   try{
     await flushInputs();if(modalAction!==action)return;
     if(action.invalidated){const receipt=await API.request('/plans',{method:'POST',body:action.intent});replacePreview(action,receipt);return;}
@@ -919,6 +923,7 @@ function closeModal(){
   if(modalAction?.busy)return;
   previewSequence++;
   if(manualReview){restoreManual(false);return;}
+  if(!$('modal').classList.contains('open'))return;
   $('modal').classList.remove('open');modalAction=null;WindowsElements.dismiss();
   (lastDialogFocus?.isConnected?lastDialogFocus:$('previewButton')||document.querySelector('[data-view="'+screen+'"]'))?.focus();lastDialogFocus=null;
 }
@@ -936,25 +941,36 @@ async function openOrdering(action,row){
 }
 function restoreManual(verified){
   const current=manualReview;manualReview=null;modalAction=null;previewSequence++;
-  $('modal').replaceChildren(current.fragment);$('modal').classList.add('open');current.resolve(verified?{verified:true,status:'verified'}:false);
+  $('modal').replaceChildren(current.fragment);$('modal').classList.add('open');
+  if(!verified)(current.returnFocus?.isConnected?current.returnFocus:$('modal').querySelector('.element-input,#manualRegistryType'))?.focus();
+  current.resolve(verified?{verified:true,status:'verified'}:false);
 }
 async function openWindowsElements(scope,name,selectedValues=[],whole=false,mode=null,appendValues=null,appendEntries=null,selectionPlan=null,create=false){
+  const opening=++previewSequence,launcher=document.activeElement;
   try{
     if(unsupportedTarget({scope,name}))throw new Error('不支持的类型，只读；不能打开元素编辑器。');
-    await flushInputs();if(quitPhase!=='open')return;const session=await API.request('/edit-sessions',{method:'POST',body:{scope,name,source:screen==='windows'?'windows':'workbench',...(create?{create:true}:{})}});
-    if(quitPhase!=='open')return;
-    let server=session;const ids=new Map();lastDialogFocus=document.activeElement;
+    await flushInputs();if(!currentDialogRequest(opening))return;const session=await API.request('/edit-sessions',{method:'POST',body:{scope,name,source:screen==='windows'?'windows':'workbench',...(create?{create:true}:{})}});
+    if(!currentDialogRequest(opening))return;
+    let server=session,editorDialog,returnFocus;const ids=new Map();lastDialogFocus=launcher;
     WindowsElements.open({container:$('modal'),name,scope,raw:session.snapshot.exists?session.snapshot.raw:undefined,snapshot:session.snapshot,registryType:session.type,whole:session.whole,selectedValues,selectionPlan,
       showSuggestions:!!selectionPlan,appendValues:[],close:closeModal,currentSnapshot:()=>demoSnapshot({scope,name}),
       beforeApply:async()=>true,
       onApply:async(raw,audit)=>{
         const live=audit.elements.filter(e=>e.afterIndex!==null).sort((a,b)=>a.afterIndex-b.afterIndex);
         const rows=live.map(e=>{const id=ids.get(e.elementId)||(e.beforeIndex===null?null:server.originalRows[e.beforeIndex]?.id);return {...(id?{id}:{}),value:e.after};});
-        const updated=await API.request('/edit-sessions/'+server.sessionId,{method:'PATCH',body:{rows,expectedRevision:server.revision,deleteVariable:rows.length===0,type:$('manualRegistryType')?.value||server.type}});
-        live.forEach((e,i)=>ids.set(e.elementId,updated.rows[i].id));server=updated;
-        const receipt=await API.request('/plans',{method:'POST',body:{kind:'manual',editSessionId:server.sessionId}});
+        const seq=++previewSequence,body=editorDialog.querySelector('.dialogbody'),button=editorDialog.querySelector('#applyElements');
+        const current=()=>currentDialogRequest(seq)&&editorDialog.isConnected&&$('modal').classList.contains('open');
+        let receipt;
+        body.inert=true;button.textContent='正在生成预览…';
+        try{
+          const updated=await API.request('/edit-sessions/'+server.sessionId,{method:'PATCH',body:{rows,expectedRevision:server.revision,deleteVariable:rows.length===0,type:editorDialog.querySelector('#manualRegistryType').value}});
+          if(!current())return false;
+          live.forEach((e,i)=>ids.set(e.elementId,updated.rows[i].id));server=updated;
+          receipt=await API.request('/plans',{method:'POST',body:{kind:'manual',editSessionId:server.sessionId}});
+          if(!current())return false;
+        }finally{body.inert=false;button.textContent='预览手动编辑';}
         const fragment=document.createDocumentFragment();while($('modal').firstChild)fragment.append($('modal').firstChild);
-        return new Promise(resolve=>{manualReview={fragment,resolve,session:server};modalAction={intent:{kind:'manual',editSessionId:server.sessionId},title:'审阅手动编辑 · '+name,kind:'应用',targets:[],receipt,rows:rowsFromReceipt(receipt),version:receipt.version,reviewToken:null,renderedRevision:productState.workspace.revision};mountPreview();});
+        return new Promise(resolve=>{manualReview={fragment,resolve,session:server,returnFocus};modalAction={intent:{kind:'manual',editSessionId:server.sessionId},title:'审阅手动编辑 · '+name,kind:'应用',targets:[],receipt,rows:rowsFromReceipt(receipt),version:receipt.version,reviewToken:null,renderedRevision:productState.workspace.revision};mountPreview();});
       },onApplied:()=>{render();notify('手动编辑已执行并核验');}
     });
     const root=$('modal');root.querySelector('.element-demo').textContent='服务端编辑会话';root.querySelector('#dialogTitle').title='注册表类型：'+server.type;
@@ -962,9 +978,11 @@ async function openWindowsElements(scope,name,selectedValues=[],whole=false,mode
     root.querySelector('.dialoghead p').textContent='保留原文、重复与空元素，提交后先审阅服务端计划。';
     const label=document.createElement('label');label.className='mini';label.innerHTML='类型 <select id="manualRegistryType"><option>REG_SZ</option><option>REG_EXPAND_SZ</option></select>';root.querySelector('.elements-toolbar-actions').prepend(label);$('manualRegistryType').value=server.type;
     $('manualRegistryType').onchange=()=>{root.querySelector('#applyElements').disabled=false;};
+    editorDialog=root.querySelector('.element-dialog');returnFocus=editorDialog.querySelector('.element-input');
+    editorDialog.addEventListener('focusin',e=>{if(e.target.matches('.element-input,#manualRegistryType'))returnFocus=e.target;});
     if(create){root.querySelector('#addElement').click();}
     return server;
-  }catch(error){report(error);}
+  }catch(error){if(currentDialogRequest(opening))report(error);}
 }
 function renderWindows(){
   renderWindowsUI();
@@ -983,13 +1001,17 @@ function renderWindows(){
 }
 function showCreateWindows(){
   if(quitPhase!=='open')return;
+  previewSequence++;
   lastDialogFocus=document.activeElement;$('modal').innerHTML='<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialogTitle"><form id="createWindowsForm"><div class="dialoghead"><h3 id="dialogTitle">新增 Windows 变量</h3></div><div class="dialogbody field"><label>作用域<select name="scope"><option>User</option><option>System</option></select></label><label>变量名<input name="name" required></label><p>值与类型在元素编辑器中设置，随后审阅执行。</p></div><div class="dialogfoot"><button type="button" id="cancelDialog" class="btn">取消</button><button class="btn primary">继续编辑</button></div></form></div>';$('modal').classList.add('open');$('cancelDialog').onclick=closeModal;
   $('createWindowsForm').onsubmit=e=>{e.preventDefault();const fields=Object.fromEntries(new FormData(e.currentTarget));safely(openWindowsElements(fields.scope,fields.name,[],false,null,null,null,null,true));};$('createWindowsForm').elements.name.focus();
 }
 async function deleteWindowsVariable(snapshot){
   if(snapshot.supported===false)throw new Error('不支持的类型，只读；不能删除。');
+  const seq=++previewSequence;
   const session=await API.request('/edit-sessions',{method:'POST',body:{scope:snapshot.scope,name:snapshot.name,source:'windows'}});
+  if(!currentDialogRequest(seq))return;
   await API.request('/edit-sessions/'+session.sessionId,{method:'PATCH',body:{deleteVariable:true,expectedRevision:session.revision}});
+  if(!currentDialogRequest(seq))return;
   await openPlanPreview({kind:'manual',editSessionId:session.sessionId},'审阅删除变量 · '+snapshot.name);
 }
 function renderHistory(){
