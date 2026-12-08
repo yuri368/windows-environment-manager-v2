@@ -26,6 +26,7 @@ internal sealed class DesktopWindow : Form {
     readonly WebView2 view = new WebView2();
     readonly Label loading = new Label { Text="正在打开环境变量方案管理器…", Dock=DockStyle.Fill, TextAlign=ContentAlignment.MiddleCenter };
     Process owner;
+    bool pageHasCaption=false;
     bool starting=true, finished=false, asking=false;
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int RegisterWindowMessage(string name);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window,int message,IntPtr w,IntPtr l);
@@ -35,15 +36,79 @@ internal sealed class DesktopWindow : Form {
         engine=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"engine","EnvManagerV3.exe");
         Text="环境变量方案管理器"+(isolated?" · 隔离桌面版":" · 桌面版");
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath); StartPosition=FormStartPosition.CenterScreen; Size=new Size(1200,800); MinimumSize=new Size(560,410);
+        // A single product toolbar replaces both the Windows caption and the
+        // old framed web header. Keep native system-menu/resize/snap semantics.
+        FormBorderStyle=FormBorderStyle.None;
+        BackColor=Color.FromArgb(249,251,249);
+        Padding=new Padding(3);
         AutoScaleMode=AutoScaleMode.Dpi;
         view.Dock=DockStyle.Fill; Controls.Add(view);Controls.Add(loading);
         Shown+=async delegate { await StartDesktop(); };
         FormClosing+=CloseRequested;
         FormClosed+=delegate { if(owner!=null){try{owner.StandardInput.Close();}catch(InvalidOperationException){}owner.Dispose();} };
     }
+    protected override CreateParams CreateParams {
+        get {
+            var p=base.CreateParams;
+            p.Style=(p.Style&~0x00C00000)|0x00040000|0x00080000|0x00010000|0x00020000;
+            return p;
+        }
+    }
+    [StructLayout(LayoutKind.Sequential)] struct MinMaxInfo {
+        public Point reserved, maxSize, maxPosition, minTrack, maxTrack;
+    }
     protected override void WndProc(ref Message m){
         if(m.Msg==activation){if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;Activate();}
+        // Expose the whole window as client space, without an OS-painted title.
+        if(m.Msg==0x83 && m.WParam!=IntPtr.Zero){ m.Result=IntPtr.Zero; return; }
+        if(m.Msg==0x24 && m.LParam!=IntPtr.Zero){
+            base.WndProc(ref m);
+            var info=(MinMaxInfo)Marshal.PtrToStructure(m.LParam,typeof(MinMaxInfo));
+            var screen=Screen.FromHandle(Handle);var work=screen.WorkingArea;var bounds=screen.Bounds;
+            info.maxPosition=new Point(work.Left-bounds.Left,work.Top-bounds.Top);info.maxSize=new Point(work.Width,work.Height);
+            Marshal.StructureToPtr(info,m.LParam,false);return;
+        }
+        if(m.Msg==0x84 && WindowState==FormWindowState.Normal){
+            var raw=m.LParam.ToInt64();
+            var point=PointToClient(new Point((short)(raw&0xffff),(short)((raw>>16)&0xffff)));
+            var b=Padding.Left;
+            bool l=point.X<b,r=point.X>=ClientSize.Width-b,t=point.Y<b,bt=point.Y>=ClientSize.Height-b;
+            int hit=t?(l?13:r?14:12):bt?(l?16:r?17:15):l?10:r?11:0;
+            if(hit!=0){m.Result=(IntPtr)hit;return;}
+        }
         base.WndProc(ref m);
+    }
+    void SendCaptionState(){
+        if(pageHasCaption&&view.CoreWebView2!=null)
+            view.CoreWebView2.PostWebMessageAsString(WindowState==FormWindowState.Maximized?"caption:maximized":"caption:normal");
+    }
+    protected override void OnResize(EventArgs e){
+        base.OnResize(e);
+        int inset=WindowState==FormWindowState.Normal?3:0;
+        if(Padding.Left!=inset)Padding=new Padding(inset);
+        if(view!=null)SendCaptionState();
+    }
+    async Task EnableCaption(CoreWebView2 web,string origin){
+        // Window commands only. No host objects, arbitrary native dispatch,
+        // environment APIs, file access, or mutation authority are exposed.
+        web.Settings.IsNonClientRegionSupportEnabled=true;
+        web.Settings.IsWebMessageEnabled=true;
+        web.WebMessageReceived+=(sender,args)=>{
+            Uri uri;
+            if(!Uri.TryCreate(args.Source,UriKind.Absolute,out uri)||
+               uri.GetLeftPart(UriPartial.Authority)!=origin||uri.AbsolutePath!="/"||uri.Query!="")return;
+            string command;try{command=args.TryGetWebMessageAsString();}catch(ArgumentException){return;}
+            switch(command){
+                case "caption:ready":pageHasCaption=true;SendCaptionState();break;
+                case "caption:minimize":WindowState=FormWindowState.Minimized;break;
+                case "caption:maximize":WindowState=WindowState==FormWindowState.Maximized?FormWindowState.Normal:FormWindowState.Maximized;break;
+                case "caption:close":Close();break;
+            }
+        };
+        using(var reader=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("EnvManager.DesktopChrome.js"),Encoding.UTF8)){
+            var literal=new JavaScriptSerializer().Serialize(origin);
+            await web.AddScriptToExecuteOnDocumentCreatedAsync("if(window===window.top && location.origin==="+literal+" && location.pathname==='/'){"+reader.ReadToEnd()+"}");
+        }
     }
     async Task StartDesktop(){
         try{
@@ -80,6 +145,8 @@ internal sealed class DesktopWindow : Form {
             web.NavigationCompleted+=(o,e)=>{if(e.IsSuccess){loading.Hide();view.Focus();}else if(!finished){loading.Text="未能载入本机界面，请关闭窗口后重新打开。";}};
             owner.Exited+=delegate {if(!IsDisposed&&IsHandleCreated)try{BeginInvoke((Action)(()=>{finished=true;Close();}));}catch(InvalidOperationException){}};
             owner.EnableRaisingEvents=true; starting=false;
+            await EnableCaption(web,origin);
+            if(IsDisposed)return;
             web.Navigate(url.AbsoluteUri);
         }catch(Exception error){
             finished=true;if(!IsDisposed){MessageBox.Show(this,error.Message,"桌面版未能启动",MessageBoxButtons.OK,MessageBoxIcon.Warning);Close();}
