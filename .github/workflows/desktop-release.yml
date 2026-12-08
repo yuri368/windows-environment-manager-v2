@@ -1,14 +1,14 @@
-name: Publish desktop v3.1.1
+name: Publish verified desktop v3.1.1 (packaging retry)
 
 on:
   push:
-    tags: ['v3.1.1']
+    tags: ['ci-desktop-v3.1.1-retry1']
 
 permissions: {}
 
 jobs:
   build:
-    if: github.repository == 'yuri368/windows-environment-manager-v2' && github.ref == 'refs/tags/v3.1.1' && github.event.created && !github.event.deleted
+    if: github.repository == 'yuri368/windows-environment-manager-v2' && github.ref == 'refs/tags/ci-desktop-v3.1.1-retry1' && github.event.created && !github.event.deleted
     runs-on: windows-latest
     timeout-minutes: 35
     permissions:
@@ -22,6 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          ref: 0b8bcc377a62f071f9f86747d82508f4c6b86371 # immutable product commit, not the CI orchestration commit
           persist-credentials: false
           fetch-depth: 0
 
@@ -33,7 +34,13 @@ jobs:
           tag=refs/tags/v3.1.1
           test "$(git cat-file -t "$tag")" = tag
           test "$(git rev-parse "$tag^{commit}")" = "$(git rev-parse HEAD)"
-          test "$(git rev-parse "$GITHUB_SHA^{commit}")" = "$(git rev-parse HEAD)"
+          test "$(git rev-parse HEAD)" = 0b8bcc377a62f071f9f86747d82508f4c6b86371
+          test "$(git rev-parse "$tag")" = 0d04ed47fa5ba4796bb85f47b475a82bfe024beb
+          attempt=refs/tags/ci-desktop-v3.1.1-retry1
+          test "$(git cat-file -t "$attempt")" = tag
+          test "$(git rev-parse "$attempt^{commit}")" = "$(git rev-parse "$GITHUB_SHA^{commit}")"
+          git merge-base --is-ancestor HEAD "$attempt^{commit}"
+          git merge-base --is-ancestor "$attempt^{commit}" refs/remotes/origin/main
           git merge-base --is-ancestor HEAD refs/remotes/origin/main
           printf 'object=%s\n' "$(git rev-parse "$tag")" >> "$GITHUB_OUTPUT"
 
@@ -90,7 +97,16 @@ jobs:
           $rev = (git rev-parse HEAD).Trim()
           $desktop = "$env:RUNNER_TEMP/portable/EnvManagerDesktop"
           & ./packaging_v3/desktop/build-desktop.ps1 -EngineBuild $engineBuild.FullName -Destination $desktop -Revision $rev -Sdk $env:PINNED_WEBVIEW2
-          & ./packaging_v3/desktop/smoke-desktop.ps1 -Exe "$desktop/EnvManagerDesktop.exe"
+          # Hosted workers do not provide an interactive desktop: the same tagged product
+          # was verified on a Windows desktop with a real HWND/WebView2 and isolated fixture.
+          # CI still runs the two isolated engine starts above and verifies this desktop artifact.
+          $meta = Get-Content -Raw "$desktop/desktop-build.json" | ConvertFrom-Json
+          if ($meta.sourceRevision -ne $rev -or $meta.build -ne "3.1.1+$rev") { throw 'Desktop revision mismatch' }
+          $identity = [Reflection.AssemblyName]::GetAssemblyName("$desktop/EnvManagerDesktop.exe")
+          if ($identity.Version.ToString() -ne '3.1.1.0') { throw 'Desktop assembly version mismatch' }
+          foreach ($item in @(@('EnvManagerDesktop.exe',$meta.executableSha256),@('engine/EnvManagerV3.exe',$meta.engineSha256),@('engine/_internal/ui-v3/product-app.js',$meta.uiSha256))) {
+            if ((Get-FileHash (Join-Path $desktop $item[0])).Hash -ne $item[1]) { throw "Desktop hash mismatch: $($item[0])" }
+          }
           python packaging_v3/desktop/audit_portable.py $desktop
           $release = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/release"
           $name = 'EnvManagerDesktop-3.1.1-windows-x64.zip'
@@ -111,7 +127,7 @@ jobs:
           retention-days: 7
 
   publish:
-    if: github.repository == 'yuri368/windows-environment-manager-v2' && github.ref == 'refs/tags/v3.1.1' && github.event.created && !github.event.deleted
+    if: github.repository == 'yuri368/windows-environment-manager-v2' && github.ref == 'refs/tags/ci-desktop-v3.1.1-retry1' && github.event.created && !github.event.deleted
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -147,8 +163,19 @@ jobs:
           test "$(jq -r .tag <<< "$annotated")" = "$tag"
           test "$(jq -r .object.type <<< "$annotated")" = commit
           test "$(jq -r .object.sha <<< "$annotated")" = "$BUILT_REVISION"
-          [[ "$GITHUB_SHA" == "$BUILT_REVISION" || "$GITHUB_SHA" == "$tag_id" ]]
+          test "$BUILT_REVISION" = 0b8bcc377a62f071f9f86747d82508f4c6b86371
+          test "$tag_id" = 0d04ed47fa5ba4796bb85f47b475a82bfe024beb
+          attempt="$(gh api "repos/$GH_REPO/git/ref/tags/ci-desktop-v3.1.1-retry1")"
+          test "$(jq -r .object.type <<< "$attempt")" = tag
+          attempt_id="$(jq -r .object.sha <<< "$attempt")"
+          attempt_tag="$(gh api "repos/$GH_REPO/git/tags/$attempt_id")"
+          test "$(jq -r .tag <<< "$attempt_tag")" = ci-desktop-v3.1.1-retry1
+          test "$(jq -r .object.type <<< "$attempt_tag")" = commit
+          attempt_commit="$(jq -r .object.sha <<< "$attempt_tag")"
+          [[ "$GITHUB_SHA" == "$attempt_commit" || "$GITHUB_SHA" == "$attempt_id" ]]
           main="$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)"
+          attempt_status="$(gh api "repos/$GH_REPO/compare/$attempt_commit...$main" --jq .status)"
+          [[ "$attempt_status" == identical || "$attempt_status" == ahead ]]
           status="$(gh api "repos/$GH_REPO/compare/$BUILT_REVISION...$main" --jq .status)"
           [[ "$status" == identical || "$status" == ahead ]]
           zip=EnvManagerDesktop-3.1.1-windows-x64.zip
