@@ -1,6 +1,6 @@
 # Third-party notices
 
-The EnvManager project is licensed under GPL-3.0-only. See LICENSE. The corresponding source for this desktop release is in the v3.1.1 tag at https://github.com/yuri368/windows-environment-manager-v2.
+The EnvManager project is licensed under GPL-3.0-only. See LICENSE. The corresponding source for this desktop release is in the v3.1.1 tag at https://github.com/yuri368/windows-environment-manager.
 
 The bundled Python engine includes CPython 3.13.7, Node.js v26.10.0, tomlkit, and a PyInstaller bootloader. The original notices and build dependency licenses are in engine/_internal/licenses.
 

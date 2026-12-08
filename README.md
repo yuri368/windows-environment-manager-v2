@@ -2,7 +2,7 @@
 
 把环境变量按应用和方案整理起来。切换 JDK、Python 或其他工具链前，先核对要改哪些变量，再决定是否写入 Windows。
 
-[**下载 v3.1.1 独立桌面版**](https://github.com/yuri368/windows-environment-manager-v2/releases/tag/v3.1.1) · [隔离试用](#隔离试用不改动-windows) · [TOML 示例](env.example.toml) · [反馈问题](https://github.com/yuri368/windows-environment-manager-v2/issues)
+[**下载 v3.1.1 独立桌面版**](https://github.com/yuri368/windows-environment-manager/releases/tag/v3.1.1) · [隔离试用](#隔离试用不改动-windows) · [TOML 示例](env.example.toml) · [反馈问题](https://github.com/yuri368/windows-environment-manager/issues)
 
 ## 下载和启动
 
@@ -10,8 +10,8 @@ v3.1.1 修正了发行打包流程，独立桌面功能与 v3.1.0 相同。
 
 | 入口 | 怎么打开 | 适合谁 |
 | --- | --- | --- |
-| **独立桌面版（Windows x64）** | 从 [v3.1.1 发布页](https://github.com/yuri368/windows-environment-manager-v2/releases/tag/v3.1.1) 下载便携 ZIP，完整解压，双击 **EnvManagerDesktop.exe**。需要 Microsoft Edge WebView2 Runtime，无需另装 Python 或 Node.js。 | 想在独立窗口操作，不打开浏览器标签页。 |
-| **浏览器版（Windows x64）** | 使用 [v3.0.0 安装包或便携包](https://github.com/yuri368/windows-environment-manager-v2/releases/tag/v3.0.0)，或[从源码运行](#从源码运行与构建)。便携入口为 **EnvManagerV3.exe**。 | 想用默认浏览器操作，或需要原机器安装版支持的系统变量写入。 |
+| **独立桌面版（Windows x64）** | 从 [v3.1.1 发布页](https://github.com/yuri368/windows-environment-manager/releases/tag/v3.1.1) 下载便携 ZIP，完整解压，双击 **EnvManagerDesktop.exe**。需要 Microsoft Edge WebView2 Runtime，无需另装 Python 或 Node.js。 | 想在独立窗口操作，不打开浏览器标签页。 |
+| **浏览器版（Windows x64）** | 使用 [v3.0.0 安装包或便携包](https://github.com/yuri368/windows-environment-manager/releases/tag/v3.0.0)，或[从源码运行](#从源码运行与构建)。便携入口为 **EnvManagerV3.exe**。 | 想用默认浏览器操作，或需要原机器安装版支持的系统变量写入。 |
 
 不要只复制单个 EXE。两个入口都在本机处理数据，服务只监听回环地址，不需要注册账号。默认共用 V3 的配置与历史。若另一个入口已打开，请先在原窗口退出，再启动新入口。浏览器版关闭标签页不会关闭后台服务，请点顶部「退出」。
 
@@ -24,7 +24,7 @@ v3.1.1 修正了发行打包流程，独立桌面功能与 v3.1.0 相同。
 ### 用户变量与系统变量
 
 - **用户（User）**：当前 Windows 帐户的变量。桌面便携版在普通模式下可以写入。
-- **系统（System）**：整台机器的变量。桌面便携版和用户安装版可以查看，但不能写入。系统写入需要 [v3.0.0 机器安装版](https://github.com/yuri368/windows-environment-manager-v2/releases/tag/v3.0.0) 的受保护部署，并在执行时请求 UAC 确认。不要用管理员身份启动便携版来尝试绕过限制。
+- **系统（System）**：整台机器的变量。桌面便携版和用户安装版可以查看，但不能写入。系统写入需要 [v3.0.0 机器安装版](https://github.com/yuri368/windows-environment-manager/releases/tag/v3.0.0) 的受保护部署，并在执行时请求 UAC 确认。不要用管理员身份启动便携版来尝试绕过限制。
 
 ### 查看历史与恢复
 
