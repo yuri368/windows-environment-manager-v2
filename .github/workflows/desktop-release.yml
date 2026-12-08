@@ -1,0 +1,172 @@
+name: Publish desktop v3.1.0
+
+on:
+  push:
+    tags: ['v3.1.0']
+
+permissions: {}
+
+jobs:
+  build:
+    if: github.repository == 'yuri368/windows-environment-manager-v2' && github.ref == 'refs/tags/v3.1.0' && github.event.created && !github.event.deleted
+    runs-on: windows-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    outputs:
+      revision: ${{ steps.package.outputs.revision }}
+      tag_object: ${{ steps.tag.outputs.object }}
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify annotated release tag and main ancestry
+        id: tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=refs/tags/v3.1.0
+          test "$(git cat-file -t "$tag")" = tag
+          test "$(git rev-parse "$tag^{commit}")" = "$(git rev-parse HEAD)"
+          test "$(git rev-parse "$GITHUB_SHA^{commit}")" = "$(git rev-parse HEAD)"
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          printf 'object=%s\n' "$(git rev-parse "$tag")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.13.7'
+          architecture: x64
+
+      - name: Obtain pinned runtime and SDK
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $nodeDir = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/node-26.10.0"
+          $node = Join-Path $nodeDir.FullName 'node.exe'
+          Invoke-WebRequest 'https://nodejs.org/dist/v26.10.0/win-x64/node.exe' -OutFile $node
+          if ((Get-FileHash $node).Hash -ne 'CEA6AC365F9BB9586DAFD2084D996E092E7D3E7D07AB52D1F76BF53D1FCA9BC4') { throw 'Node checksum mismatch' }
+          $raw = [IO.File]::ReadAllText((Resolve-Path 'packaging_v3/node-LICENSE.official'))
+          $crlf = $raw -replace '\r?\n', "`r`n"
+          $license = Join-Path $nodeDir.FullName 'LICENSE'
+          [IO.File]::WriteAllText($license, $crlf, [Text.UTF8Encoding]::new($false))
+          if ((Get-FileHash $license).Hash -ne '168F764DBEF057A171BCA4F00E11C4714E8E532E7ED63C0289BEE35649B9C395') { throw 'Node license checksum mismatch' }
+          $sdk = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/webview2-sdk-1.0.4258.31"
+          $sdkPackage = Join-Path $sdk.FullName 'microsoft.web.webview2.1.0.4258.31.nupkg'
+          Invoke-WebRequest 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4258.31/microsoft.web.webview2.1.0.4258.31.nupkg' -OutFile $sdkPackage
+          if ((Get-FileHash $sdkPackage).Hash -ne '56F7F4B8BF9AEE4B8EFEFBBDD4F67D5F74EBD1B100ED0806DA71BF76AF481AA9') { throw 'WebView2 SDK checksum mismatch' }
+          "PINNED_NODE=$node" >> $env:GITHUB_ENV
+          "PINNED_WEBVIEW2=$($sdk.FullName)" >> $env:GITHUB_ENV
+
+      - name: Test desktop layout and product DOM
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          Push-Location ui-v3
+          try {
+            npm ci --ignore-scripts --no-audit --no-fund
+            & $env:PINNED_NODE design-evidence/verify_product_runtime.cjs
+            & $env:PINNED_NODE design-evidence/verify_desktop_chrome.cjs
+          } finally { Pop-Location }
+          $csc = "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+          $test = "$env:RUNNER_TEMP/WindowLayoutTests.exe"
+          & $csc /nologo /target:exe "/out:$test" /r:System.Drawing.dll packaging_v3\desktop\WindowLayout.cs packaging_v3\desktop\WindowLayoutTests.cs
+          & $test
+
+      - name: Build and verify isolated engine, then package desktop
+        id: package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          & ./packaging_v3/build.ps1 -Python (Get-Command python.exe).Source -NodePath $env:PINNED_NODE -BundleOnly
+          $engineBuild = Get-ChildItem packaging_v3/output -Directory | Sort-Object Name | Select-Object -Last 1
+          $rev = (git rev-parse HEAD).Trim()
+          $desktop = "$env:RUNNER_TEMP/portable/EnvManagerDesktop"
+          & ./packaging_v3/desktop/build-desktop.ps1 -EngineBuild $engineBuild.FullName -Destination $desktop -Revision $rev -Sdk $env:PINNED_WEBVIEW2
+          python packaging_v3/desktop/audit_portable.py $desktop
+          $release = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/release"
+          $name = 'EnvManagerDesktop-3.1.0-windows-x64.zip'
+          $zip = Join-Path $release.FullName $name
+          [IO.Compression.ZipFile]::CreateFromDirectory($desktop, $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $name" | Set-Content (Join-Path $release.FullName 'SHA256SUMS.txt') -Encoding ascii
+          "revision=$rev" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: EnvManagerDesktop-v3.1.0
+          path: |
+            ${{ runner.temp }}/release/EnvManagerDesktop-3.1.0-windows-x64.zip
+            ${{ runner.temp }}/release/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    if: github.repository == 'yuri368/windows-environment-manager-v2' && github.ref == 'refs/tags/v3.1.0' && github.event.created && !github.event.deleted
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: desktop-release-v3.1.0
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: EnvManagerDesktop-v3.1.0
+          path: release
+
+      - name: Check exact remote tag and main ancestry, then create release
+        shell: bash
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: yuri368/windows-environment-manager-v2
+          BUILT_REVISION: ${{ needs.build.outputs.revision }}
+          BUILT_TAG_OBJECT: ${{ needs.build.outputs.tag_object }}
+        run: |
+          set -euo pipefail
+          [[ "$BUILT_REVISION" =~ ^[0-9a-f]{40}$ ]]
+          tag=v3.1.0
+          object="$(gh api "repos/$GH_REPO/git/ref/tags/$tag")"
+          test "$(jq -r .object.type <<< "$object")" = tag
+          tag_id="$(jq -r .object.sha <<< "$object")"
+          [[ "$tag_id" =~ ^[0-9a-f]{40}$ ]]
+          test "$tag_id" = "$BUILT_TAG_OBJECT"
+          annotated="$(gh api "repos/$GH_REPO/git/tags/$tag_id")"
+          test "$(jq -r .tag <<< "$annotated")" = "$tag"
+          test "$(jq -r .object.type <<< "$annotated")" = commit
+          test "$(jq -r .object.sha <<< "$annotated")" = "$BUILT_REVISION"
+          [[ "$GITHUB_SHA" == "$BUILT_REVISION" || "$GITHUB_SHA" == "$tag_id" ]]
+          main="$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)"
+          status="$(gh api "repos/$GH_REPO/compare/$BUILT_REVISION...$main" --jq .status)"
+          [[ "$status" == identical || "$status" == ahead ]]
+          zip=EnvManagerDesktop-3.1.0-windows-x64.zip
+          test -f "$zip" && test ! -L "$zip"
+          test -f SHA256SUMS.txt && test ! -L SHA256SUMS.txt
+          [[ "$(ls -A | wc -l)" -eq 2 ]]
+          # Do not read the filenames from the artifact as checksum input.
+          hash="$(sha256sum "$zip")"
+          test "$(cat SHA256SUMS.txt | tr -d '\r')" = "$hash"
+          if gh release view "$tag" --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to replace it.' >&2
+            exit 1
+          fi
+          gh release create "$tag" "$zip" SHA256SUMS.txt --repo "$GH_REPO" --verify-tag \
+            --title '环境变量方案管理器 v3.1.0 · Windows 独立桌面版' --notes-file - <<'NOTES'
+          ## 这次更新
+          - 单层桌面窗口，根据显示器可用空间选择起始大小。
+          - 历史记录按本地时间显示，窄窗口可读；原始时间仍可核对。
+          - 修复编辑草稿、后台响应和审阅确认中的交互问题。
+
+          下载 Windows x64 ZIP，完整解压后双击 **EnvManagerDesktop.exe**。需要 Microsoft Edge WebView2 Runtime。便携版可写用户变量；系统变量只读。此构建未作代码签名。下载后可用 **SHA256SUMS.txt** 校验。
+          NOTES

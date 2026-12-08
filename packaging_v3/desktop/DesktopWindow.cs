@@ -17,8 +17,8 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("环境变量方案管理器 · 独立桌面版")]
 [assembly: AssemblyProduct("EnvManager V3 Desktop")]
-[assembly: AssemblyVersion("3.0.0.0")]
-[assembly: AssemblyFileVersion("3.0.0.1208")]
+[assembly: AssemblyVersion("3.1.0.0")]
+[assembly: AssemblyFileVersion("3.1.0.0")]
 
 internal sealed class DesktopWindow : Form {
     readonly string data, engine, mode;
@@ -26,7 +26,19 @@ internal sealed class DesktopWindow : Form {
     readonly WebView2 view = new WebView2();
     readonly Label loading = new Label { Text="正在打开环境变量方案管理器…", Dock=DockStyle.Fill, TextAlign=ContentAlignment.MiddleCenter };
     Process owner;
-    bool pageHasCaption=false;
+    bool pageHasCaption=false,layoutReady=false;
+    readonly Screen launchScreen=Screen.FromPoint(Cursor.Position);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
+    [StructLayout(LayoutKind.Sequential)] struct NativeRect { public int left,top,right,bottom; }
+    int WindowDpi(){try{return (int)GetDpiForWindow(Handle);}catch(EntryPointNotFoundException){using(var g=CreateGraphics())return (int)Math.Round(g.DpiX);}}
+    protected override void OnLoad(EventArgs e){
+        base.OnLoad(e);
+        var work=launchScreen.WorkingArea;
+        // Place the HWND on the intended monitor before asking for its DPI.
+        Location=new Point(work.Left+work.Width/2,work.Top+work.Height/2);
+        int dpi=WindowDpi();MinimumSize=WindowLayout.Minimum(work,dpi);
+        Bounds=WindowLayout.Initial(work,dpi);layoutReady=true;
+    }
     bool starting=true, finished=false, asking=false;
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int RegisterWindowMessage(string name);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window,int message,IntPtr w,IntPtr l);
@@ -35,7 +47,7 @@ internal sealed class DesktopWindow : Form {
         data=dir; mode=isolated?"file":"windows"; activation=msg;
         engine=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"engine","EnvManagerV3.exe");
         Text="环境变量方案管理器"+(isolated?" · 隔离桌面版":" · 桌面版");
-        Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath); StartPosition=FormStartPosition.CenterScreen; Size=new Size(1200,800); MinimumSize=new Size(560,410);
+        Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath); StartPosition=FormStartPosition.Manual;
         // A single product toolbar replaces both the Windows caption and the
         // old framed web header. Keep native system-menu/resize/snap semantics.
         FormBorderStyle=FormBorderStyle.None;
@@ -61,6 +73,14 @@ internal sealed class DesktopWindow : Form {
         if(m.Msg==activation){if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;Activate();}
         // Expose the whole window as client space, without an OS-painted title.
         if(m.Msg==0x83 && m.WParam!=IntPtr.Zero){ m.Result=IntPtr.Zero; return; }
+        if(m.Msg==0x02e0 && layoutReady && m.LParam!=IntPtr.Zero && WindowState==FormWindowState.Normal){
+            var r=(NativeRect)Marshal.PtrToStructure(m.LParam,typeof(NativeRect));
+            var desired=Rectangle.FromLTRB(r.left,r.top,r.right,r.bottom);
+            var work=Screen.FromRectangle(desired).WorkingArea;int dpi=(int)(m.WParam.ToInt64()&0xffff);
+            base.WndProc(ref m);
+            MinimumSize=WindowLayout.Minimum(work,dpi);Bounds=WindowLayout.Constrain(desired,work,dpi);
+            return;
+        }
         if(m.Msg==0x24 && m.LParam!=IntPtr.Zero){
             base.WndProc(ref m);
             var info=(MinMaxInfo)Marshal.PtrToStructure(m.LParam,typeof(MinMaxInfo));

@@ -95,7 +95,7 @@ def stage(destination, node):
     manifest = {
         "productVersion": lock["productVersion"], "architecture": "windows-x64",
         "python": platform.python_version(), "pythonExecutableSha256": digest(Path(sys.base_prefix) / "python.exe"),
-        "node": {"version": version, "sha256": digest(node), "source": str(node),
+        "node": {"version": version, "sha256": digest(node), "source": lock["nodeBinaryUrl"],
                  "checksumsUrl": lock["nodeChecksumsUrl"], "binaryUrl": lock["nodeBinaryUrl"],
                  "licenseUrl": lock["nodeLicenseUrl"], "licenseSha256": digest(license_path),
                  "officialLicenseSha256": digest(official)},

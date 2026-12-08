@@ -379,9 +379,16 @@ function historyChangeMarkup(c){
     ${changed.length?`<table class="history-element-table"><thead><tr><th>位置（原 → 新）</th><th>状态</th><th>原元素</th><th>新元素</th></tr></thead><tbody>${changed.map((e,index)=>`<tr data-related-key="history:${esc(e.elementId)}" tabindex="${index===0?0:-1}"><td>${e.beforeIndex===null?'—':e.beforeIndex+1} → ${e.afterIndex===null?'—':e.afterIndex+1}</td><td>${[['added','新增'],['removed','删除'],['replaced','替换'],['moved','移动']].filter(([kind])=>e[kind]).map(([kind,label])=>`<span class="diff-label is-${kind}">${label}</span>`).join('')}</td><td><code>${historyElementValue(e.before)}</code></td><td><code>${historyElementValue(e.after)}</code></td></tr>`).join('')}</tbody></table>`:''}
   </section>`;
 }
+function historyTimeMarkup(when,historyDateTime){
+  if(!when)return '<span class="history-when"><span class="sr-only">时间：</span>未记录</span>';
+  const time=new Date(when),raw=esc(when);
+  const stamp=Number.isFinite(time.getTime())?`<time datetime="${raw}" title="${raw}">${esc(historyDateTime.format(time))}</time>`:`<span title="${raw}">${raw}</span>`;
+  return `<span class="history-when"><span class="sr-only">时间：</span>${stamp}</span>`;
+}
 function renderHistoryUI(){
-  const summary=h=>`<span class="history-when"><span class="sr-only">时间：</span>${esc(h.when)}</span><span class="act-chip"><span class="sr-only">操作：</span>${esc(h.action)}</span><span class="history-description"><span class="sr-only">描述：</span>${esc(h.detail)}</span>`;
-  $('screen').innerHTML=`<div class="fullpage history-page" style="width:100%"><div class="pageh"><div><h2>操作历史</h2><p>持久操作记录 · 展开查看修改前后与元素变化</p></div><span class="tag neutral">${history.length} 条记录</span></div><div class="history-list-head" aria-hidden="true"><span>时间</span><span>操作</span><span>描述与详情</span></div><ol class="history-list" aria-label="操作历史记录">${history.map((h,historyIndex)=>`<li data-history-index="${historyIndex}">${h.changes?.length?`<details class="history-details"><summary class="history-summary">${summary(h)}<span class="history-expand">查看详情</span></summary><div class="history-detail-body">${h.changes.map(historyChangeMarkup).join('')}<p class="sub mini">恢复前需要审阅新的环境计划。</p></div></details>`:`<div class="history-summary history-static">${summary(h)}</div>`}</li>`).join('')}</ol></div>`;
+  const historyDateTime = new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+  const summary=h=>`${historyTimeMarkup(h.when,historyDateTime)}<span class="act-chip"><span class="sr-only">操作：</span>${esc(h.action)}</span><span class="history-description"><span class="sr-only">描述：</span>${esc(h.detail)}</span>`;
+  $('screen').innerHTML=`<div class="fullpage history-page" style="width:100%"><div class="pageh"><div><h2>操作历史</h2><p>持久操作记录 · 展开查看修改前后与元素变化</p></div><span class="tag neutral">${history.length} 条记录</span></div><div class="history-list-head" aria-hidden="true"><span>时间</span><span>操作</span><span>描述</span><span>详情</span></div><ol class="history-list" aria-label="操作历史记录">${history.map((h,historyIndex)=>`<li data-history-index="${historyIndex}">${h.changes?.length?`<details class="history-details"><summary class="history-summary">${summary(h)}<span class="history-expand">查看详情</span></summary><div class="history-detail-body">${h.changes.map(historyChangeMarkup).join('')}</div></details>`:`<div class="history-summary history-static">${summary(h)}</div>`}</li>`).join('')}</ol></div>`;
   $('screen').querySelectorAll('[data-history-index]').forEach(row=>{
     const h=history[+row.dataset.historyIndex];
     row.querySelectorAll('.history-change').forEach((section,index)=>{
@@ -1015,7 +1022,7 @@ async function deleteWindowsVariable(snapshot){
   await openPlanPreview({kind:'manual',editSessionId:session.sessionId},'审阅删除变量 · '+snapshot.name);
 }
 function renderHistory(){
-  renderHistoryUI();$('screen').querySelectorAll('[data-history-index]').forEach(row=>{const h=history[+row.dataset.historyIndex],id=h.operationId||h.id;if(!id||h.status!=='committed'&&h.detail!=='committed'&&h.resultStatus!=='committed')return;const button=document.createElement('button');button.className='textbtn';button.textContent='恢复历史前值';button.onclick=()=>safely(openPlanPreview({kind:'restore_history',historyIds:[id]},'审阅历史恢复'));row.append(button);});
+  renderHistoryUI();$('screen').querySelectorAll('[data-history-index]').forEach(row=>{const h=history[+row.dataset.historyIndex],id=h.operationId||h.id;if(!id||h.status!=='committed'&&h.detail!=='committed'&&h.resultStatus!=='committed')return;const actions=document.createElement('div');actions.className='history-recovery';const note=document.createElement('span');note.className='sub mini';note.textContent='恢复前需要审阅新的环境计划。';const button=document.createElement('button');button.className='btn';button.textContent='恢复历史前值';button.onclick=()=>safely(openPlanPreview({kind:'restore_history',historyIds:[id]},'审阅历史恢复'));actions.append(note,button);(row.querySelector('.history-detail-body')||row).append(actions);});
 }
 function renderRecoveryNotice(){
   $('productRecovery')?.remove();if(!productState?.recovery?.length)return;

@@ -37,9 +37,21 @@ html,body {padding:0!important;margin:0!important;min-width:0!important;min-heig
  #app>.nav>.chrome .prototype-mark {font-size:10px}
  #app>.nav>.navtabs {margin-right:104px}
  #windowCommands button {width:34px}
+}
+@media(max-width:490px){
+ #app>.nav {grid-template-columns:minmax(0,1fr);grid-template-rows:34px 32px 30px;height:97px!important;min-height:97px!important}
+ #app>.nav>.chrome {grid-area:1/1;padding-right:104px!important}
+ #app>.nav>.navtabs {grid-area:2/1;margin:0;height:32px}
+ #app>.nav>.toolbar {grid-area:3/1;margin:0}
+ #windowCommands {height:33px}
 }`;
     document.head.appendChild(style);
     bar.prepend(title);
+    const modeLabel=title.querySelector('.prototype-mark');
+    const showMode=()=>{
+      if(modeLabel?.textContent==='Windows 环境'){modeLabel.textContent='本机';modeLabel.title='当前显示真实 Windows 环境';}
+    };
+    if(modeLabel){showMode();new MutationObserver(showMode).observe(modeLabel,{childList:true,characterData:true,subtree:true});}
     const commands=document.createElement('div');
     commands.id='windowCommands';commands.setAttribute('role','group');commands.setAttribute('aria-label','窗口控制');
     const icon=d=>'<svg viewBox="0 0 16 16" aria-hidden="true"><path d="'+d+'"/></svg>';

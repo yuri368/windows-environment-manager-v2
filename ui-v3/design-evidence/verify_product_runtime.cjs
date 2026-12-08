@@ -121,6 +121,32 @@ async function harness(empty=false,savedState=null,{freshTab=false,intercept=nul
     await check('Escape closing a dropdown preserves the trigger focus',async()=>{
       q('#planButton').click();const menu=q('#planMenu .option');menu.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));assert.strictEqual(w.document.activeElement,q('#planButton'));assert(!q('#modal.open'));
     });
+    await check('History localizes dates, preserves exact originals, and keeps restore inside expanded details',async()=>{
+      const state=initial(),when='2026-12-08T00:21:14.123456+00:00',raw='  %ROOT%\r\n'+ 'A'.repeat(256);
+      state.history=[
+        {when,action:'应用环境方案',detail:'已执行并核验',status:'committed',operationId:'fixture-operation',changes:[{scope:'User',name:'Path',before:raw,after:'',elements:[]}]},
+        {when:'legacy timestamp',action:'操作待恢复',status:'recovery_required',changes:[]},
+        {when:'',action:'其他操作',changes:[]}
+      ];
+      const peer=await harness(false,state);
+      try{
+        peer.run("go('history')");
+        const date=peer.q('.history-when time');
+        const localized=new peer.w.Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+        assert.equal(date.textContent,localized.format(new peer.w.Date(when)));
+        assert.equal(date.title,when);assert.equal(date.getAttribute('datetime'),when);
+        assert.equal(peer.q('[data-history-index="1"] .history-when [title]').textContent,'legacy timestamp');
+        assert.match(peer.q('[data-history-index="2"] .history-when').textContent,/未记录/);
+        assert.equal(peer.q('.history-before').textContent,raw);
+        assert.equal(peer.q('.history-after').textContent,'（空字符串）');
+        const item=peer.q('[data-history-index="0"]');item.querySelector('details').open=true;
+        const button=item.querySelector('.history-detail-body > .history-recovery > button');
+        assert(button);button.click();await tick();
+        const call=peer.calls.find(c=>c.route==='/plans');
+        assert.deepEqual(call.body,{kind:'restore_history',historyIds:['fixture-operation']});assert.equal(peer.counts().executeCount,0);
+        assert(!peer.q('[data-history-index="1"] .history-recovery'));
+      }finally{peer.close();}
+    });
     await check('Windows page groups count, identifies destructive controls, and labels empty values once',async()=>{
       const state=initial();state.snapshots[0].raw='A;;B';
       const peer=await harness(false,state);

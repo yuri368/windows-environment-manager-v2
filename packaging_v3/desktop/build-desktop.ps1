@@ -31,12 +31,14 @@ try{
 $csc="$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 $out="$dest\EnvManagerDesktop.exe"
 $stamp=Join-Path $build 'DesktopVersion.cs'
-"[assembly: System.Reflection.AssemblyInformationalVersion(""3.0.0-local.20261208+$Revision"")]"|Set-Content -Encoding ascii -LiteralPath $stamp
-& $csc /utf8output /nologo /target:winexe /platform:x64 /optimize+ "/out:$out" "/resource:$PSScriptRoot\desktop-chrome.js,EnvManager.DesktopChrome.js" "/win32icon:$PSScriptRoot\desktop.ico" "/win32manifest:$PSScriptRoot\..\EnvManagerV3.manifest" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll "/r:$dest\Microsoft.Web.WebView2.Core.dll" "/r:$dest\Microsoft.Web.WebView2.WinForms.dll" "$PSScriptRoot\DesktopWindow.cs" $stamp
+"[assembly: System.Reflection.AssemblyInformationalVersion(""3.1.0+$Revision"")]"|Set-Content -Encoding ascii -LiteralPath $stamp
+& $csc /utf8output /nologo /target:winexe /platform:x64 /optimize+ "/out:$out" "/resource:$PSScriptRoot\desktop-chrome.js,EnvManager.DesktopChrome.js" "/win32icon:$PSScriptRoot\desktop.ico" "/win32manifest:$PSScriptRoot\EnvManagerDesktop.manifest" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll "/r:$dest\Microsoft.Web.WebView2.Core.dll" "/r:$dest\Microsoft.Web.WebView2.WinForms.dll" "$PSScriptRoot\DesktopWindow.cs" "$PSScriptRoot\WindowLayout.cs" $stamp
 if($LASTEXITCODE){throw 'Desktop window compilation failed'}
+Copy-Item -LiteralPath "$PSScriptRoot/../../LICENSE" -Destination "$dest/LICENSE"
+Copy-Item -LiteralPath "$PSScriptRoot/THIRD_PARTY_NOTICES.md" -Destination "$dest/THIRD_PARTY_NOTICES.md"
 Copy-Item -LiteralPath "$PSScriptRoot/README.md" -Destination "$dest/使用说明.md"
 [ordered]@{
- product='EnvManager V3 Desktop';build="3.0.0-local.20261208+$Revision";architecture='Windows x64'
+ product='EnvManager V3 Desktop';build="3.1.0+$Revision";architecture='Windows x64'
  sourceRevision=$Revision;engineVersion='3.0.0';desktopRuntime='Microsoft Edge WebView2 Evergreen'
  executableSha256=(Get-FileHash -LiteralPath $out).Hash;engineSha256=(Get-FileHash -LiteralPath "$dest/engine/EnvManagerV3.exe").Hash
  uiSha256=(Get-FileHash -LiteralPath "$dest/engine/_internal/ui-v3/product-app.js").Hash
