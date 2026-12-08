@@ -343,9 +343,9 @@ function renderWindowsUI() {
   const snapshots=new Map(productState.snapshots.filter(s=>s.exists&&s.supported!==false).map(s=>[key(s),s]));
   const items=[...snapshots.keys()].sort();
   const wholeFor=k=>workingApps.some(a=>a.profiles.some(p=>p.vars.some(v=>key(v)===k&&v.special)));
-  $('screen').innerHTML=`<div class="fullpage windows-page" style="width:100%"><div class="pageh"><div><h2>Windows 环境</h2><p>点击元素直接编辑 · 方向键定位元素</p></div><span class="tag neutral">${items.length} 项变量</span></div>
-    <table class="outline-table"><thead><tr><th style="width:88px">作用域</th><th style="width:170px">变量</th><th>Windows 当前值</th><th style="width:180px !important">操作</th></tr></thead><tbody>${items.map((k,index)=>
-      `<tr><td><span class="scope-chip" data-scope="${k.startsWith('User')?'user':'system'}">${k.startsWith('User')?'用户':'系统'}</span></td><td><strong>${esc(snapshots.get(k).name)}</strong></td><td><div class="codevalue value-stream windows-current" tabindex="-1" role="group" aria-label="${esc(snapshots.get(k).name)} 当前值" data-windows-value="${esc(k)}">${WindowsElements.staticMarkup(windows[k],{whole:wholeFor(k),comparison:true,interactive:true})}</div><pre class="windows-raw-value" id="windowsRaw${index}" data-windows-raw="${esc(k)}" hidden></pre></td><td class="windows-actions"><button class="textbtn" data-windows-edit="${esc(k)}">编辑</button><button class="textbtn" data-windows-show-raw="${esc(k)}" aria-controls="windowsRaw${index}" aria-expanded="false">原文</button></td></tr>`
+  $('screen').innerHTML=`<div class="fullpage windows-page" style="width:100%"><div class="pageh"><div><div class="windows-heading"><h2>Windows 环境</h2><span class="tag neutral">${items.length} 项变量</span></div><p>点击元素直接编辑 · 方向键定位元素</p></div></div>
+    <table class="outline-table"><thead><tr><th style="width:88px">作用域</th><th style="width:170px">变量</th><th>Windows 当前值</th><th class="windows-action-column">操作</th></tr></thead><tbody>${items.map((k,index)=>
+      `<tr><td><span class="scope-chip" data-scope="${k.startsWith('User')?'user':'system'}">${k.startsWith('User')?'用户':'系统'}</span></td><td><strong>${esc(snapshots.get(k).name)}</strong></td><td><div class="codevalue value-stream windows-current" tabindex="-1" role="group" aria-label="${esc(snapshots.get(k).name)} 当前值" data-windows-value="${esc(k)}">${WindowsElements.staticMarkup(windows[k],{whole:wholeFor(k),comparison:true,interactive:true,compactEmpty:true})}</div><pre class="windows-raw-value" id="windowsRaw${index}" data-windows-raw="${esc(k)}" hidden></pre></td><td class="windows-actions"><button class="textbtn" data-windows-edit="${esc(k)}">编辑</button><button class="textbtn" data-windows-show-raw="${esc(k)}" aria-controls="windowsRaw${index}" aria-expanded="false">原文</button></td></tr>`
     ).join('')}</tbody></table></div>`;
   const open=async(k,index=null)=>{
     const {scope,name,revision}=snapshots.get(k);
@@ -995,7 +995,7 @@ function renderWindows(){
   const add=document.createElement('button');add.className='btn';add.id='createWindowsVariable';add.textContent='新增变量';add.onclick=showCreateWindows;document.querySelector('.windows-page .pageh').append(add);
   $('screen').querySelectorAll('[data-windows-edit]').forEach(edit=>{
     const snapshot=productState.snapshots.find(s=>key(s)===edit.dataset.windowsEdit);if(snapshot?.supported===false){edit.disabled=true;edit.title='此类型只支持查看';return;}
-    const remove=document.createElement('button');remove.className='textbtn';remove.textContent='删除变量';remove.dataset.deleteWindows=edit.dataset.windowsEdit;
+    const remove=document.createElement('button');remove.className='textbtn windows-delete';remove.textContent='删除变量';remove.dataset.deleteWindows=edit.dataset.windowsEdit;
     remove.onclick=()=>safely(deleteWindowsVariable(snapshot));edit.parentElement.append(remove);
   });
 }

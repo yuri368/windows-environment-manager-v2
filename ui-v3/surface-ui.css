@@ -143,6 +143,8 @@ button.comparison-static-token { appearance: none; cursor: pointer; }
 .comparison-static-token { transition: opacity 120ms, border-color 120ms, background-color 120ms; }
 .comparison-static-token:hover { border-color: #7b9e8a; }
 .windows-page .pageh { margin-bottom: 11px; }
+.windows-page .windows-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; }
+.windows-page #createWindowsVariable { margin-left: auto; flex: none; }
 .windows-page .outline-table { table-layout: fixed; }
 .windows-page .outline-table th { height: 34px; }
 .windows-page .outline-table td { vertical-align: top; padding: 6px 12px; }
@@ -151,10 +153,14 @@ button.comparison-static-token { appearance: none; cursor: pointer; }
 .windows-page .windows-current { display: flex; align-items: center; padding: 0; margin: 0; white-space: normal; border: 0; border-radius: 0; background: transparent; }
 .windows-current .comparison-static-token:hover, .windows-current .comparison-static-token:focus-visible { background: #edf5ef; }
 .windows-page tr:focus-within > td { background: #f5faf7; }
-.windows-page .windows-actions { white-space: nowrap; }
+.windows-page .windows-action-column { width: 180px; }
+.windows-page .windows-actions { white-space: normal; }
 .windows-page .windows-actions .textbtn { display: inline-flex; align-items: center; min-height: 28px; padding: 3px 5px; margin: 0; white-space: nowrap; }
 .windows-page [data-windows-edit] { border-color: transparent; border-radius: 4px; }
 .windows-page [data-windows-edit]:hover { background: #edf5ef; border-color: #91b29d; }
+.windows-page .windows-actions .windows-delete { color: #843a3e; border: 1px solid #d8b9ba; border-radius: 4px; }
+.windows-page .windows-delete:hover { color: #702d32; background: #fbefef; border-color: #ae7276; }
+.windows-page .windows-delete:focus-visible { outline: 2px solid #9a5156; outline-offset: -2px; }
 .windows-page [data-windows-show-raw][aria-expanded="true"] { background: #edf5ef; border-radius: 4px; }
 .windows-raw-value { margin: 7px 0 0; padding: 8px 0 2px; white-space: pre-wrap; overflow-wrap: anywhere; background: transparent; border: 0; color: var(--body); font: 12px/1.65 var(--mono); }
 
@@ -288,10 +294,11 @@ button.comparison-static-token { appearance: none; cursor: pointer; }
   .history-element-table th:nth-child(2) { width: 65px; }
 }
 @media (max-width: 620px) {
-  .windows-page .outline-table { min-width: 560px; }
+  .windows-page .outline-table { min-width: 0; }
   .windows-page .outline-table th:first-child { width: 66px !important; }
   .windows-page .outline-table th:nth-child(2) { width: 118px !important; }
-  .windows-page .outline-table th:last-child { width: 94px !important; }
+  .windows-page .windows-action-column { width: 104px; }
+  .windows-page .windows-actions .textbtn { margin-bottom: 4px; }
   .windows-page .outline-table td { padding-left: 8px; padding-right: 8px; }
   .recovery-empty { padding: 10px; gap: 6px; }
   .recovery-empty > .empty-sigil, .recovery-empty > small { display: none; }

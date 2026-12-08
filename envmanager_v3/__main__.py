@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import threading
 import webbrowser
 
 from .environment import FileEnvironment, WindowsEnvironment
@@ -79,8 +80,11 @@ def main(argv=None):
     parser.add_argument("--assets", type=Path, default=assets_directory())
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--desktop-owner", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--check", action="store_true", help="Validate runtime/configuration without serving or writing the environment")
     args = parser.parse_args(argv)
+    if args.desktop_owner and (not args.no_browser or sys.stdin is None or sys.stdin.isatty()):
+        parser.error("Desktop ownership requires a redirected input pipe and --no-browser.")
     data_dir = args.data_dir.resolve()
     if str(data_dir).startswith("\\\\"):
         parser.error("数据目录必须是本地目录。")
@@ -108,6 +112,17 @@ def main(argv=None):
                 if not (args.assets / "index.html").is_file():
                     raise RuntimeError("正式界面 index.html 缺失；不会自动回退到演示页面。")
                 server = create_server(service, args.assets, args.port)
+                if args.desktop_owner:
+                    # Close after the native owner releases its pipe, even if its
+                    # window crashed. Join accepted requests; never cut off a write.
+                    server.daemon_threads = False
+                    def watch_owner():
+                        try:
+                            os.read(sys.stdin.fileno(), 1)
+                        except (OSError, ValueError):
+                            pass
+                        server.shutdown()
+                    threading.Thread(target=watch_owner, daemon=True).start()
                 try:
                     controller = (InstanceController(data_dir, configuration(args), server, webbrowser.open, lock)
                                   if not args.no_browser else nullcontext())
@@ -119,6 +134,8 @@ def main(argv=None):
                 except KeyboardInterrupt:
                     pass
                 finally:
+                    if args.desktop_owner:
+                        service.stop_event_waiters()
                     server.server_close()
             finally:
                 service.close()

@@ -121,6 +121,21 @@ async function harness(empty=false,savedState=null,{freshTab=false,intercept=nul
     await check('Escape closing a dropdown preserves the trigger focus',async()=>{
       q('#planButton').click();const menu=q('#planMenu .option');menu.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));assert.strictEqual(w.document.activeElement,q('#planButton'));assert(!q('#modal.open'));
     });
+    await check('Windows page groups count, identifies destructive controls, and labels empty values once',async()=>{
+      const state=initial();state.snapshots[0].raw='A;;B';
+      const peer=await harness(false,state);
+      try{
+        peer.run("go('windows')");
+        assert.equal(peer.q('.windows-heading .tag').textContent,'1 项变量');
+        assert(peer.q('.windows-page .pageh > #createWindowsVariable'));
+        const remove=peer.q('.windows-actions .windows-delete');
+        assert.equal(remove.textContent,'删除变量');
+        assert.equal(remove.dataset.deleteWindows,'User|PATH');
+        const token=peer.q('[data-windows-value] [data-value-index="1"]');
+        assert.equal(token.textContent,'（空元素）');
+        assert.match(token.getAttribute('aria-label'),/空元素/);
+      }finally{peer.close();}
+    });
     await check('direct editor keeps the exact snapshot name and targets the clicked occurrence',async()=>{
       const state=initial();
       state.snapshots=[{...state.snapshots[0],name:'Mix|Child',raw:'A;A;;B'}, {...state.snapshots[0],name:'Mix',raw:'other'}, {...state.snapshots[0],scope:'System',name:'Mix|Child',raw:'system'}];

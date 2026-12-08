@@ -822,10 +822,13 @@ class Service:
                 raise ServiceError("EXECUTION_BUSY", "操作尚在执行，不能退出。", status=409)
         return {"status": "closing"}
 
-    def close(self):
+    def stop_event_waiters(self):
         with self._event_condition:
             self._closing = True
             self._event_condition.notify_all()
+
+    def close(self):
+        self.stop_event_waiters()
         if isinstance(self.environment, WindowsEnvironment):
             self.environment.close()
         self.database.close()
