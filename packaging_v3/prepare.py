@@ -149,7 +149,8 @@ def finalize(bundle, output, installer=None):
     smoke = output / "smoke" / "smoke-result.json"
     validation = json.loads(smoke.read_text(encoding="utf-8")) if smoke.is_file() else {"status": "not-passed"}
     upgrade_smoke = output / "upgrade-smoke" / "upgrade-smoke-result.json"
-    upgrade_validation = json.loads(upgrade_smoke.read_text(encoding="utf-8")) if upgrade_smoke.is_file() else {"status": "not-passed"}
+    upgrade_validation = json.loads(upgrade_smoke.read_text(encoding="utf-8")) if upgrade_smoke.is_file() else {
+        "status": "not-passed" if installer else "not-applicable", "scope": "installer upgrade only"}
     save(output / "build-result.json", {"bundle": str(bundle.resolve()), "artifacts": artifacts,
                                        "installerBuilt": bool(installer), "signed": False,
                                        "installers": [path.name for path in installer or []],

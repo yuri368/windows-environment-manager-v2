@@ -5,17 +5,13 @@ import json
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-import pefile
-
-from PyInstaller.archive.readers import CArchiveReader
-
-
 def sha(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def execution_level(path):
+    import pefile
     with pefile.PE(str(path)) as pe:
         for resource in pe.DIRECTORY_ENTRY_RESOURCE.entries:
             if resource.id != 24:
@@ -30,7 +26,22 @@ def execution_level(path):
     raise ValueError(f'Missing execution level in PE manifest: {path.name}')
 
 
+def installer_smoke_errors(build, output):
+    errors = []
+    # The installer upgrade helper explicitly rejects administrator tokens.
+    # Portable-only builds have no installer; never weaken its guard or label a skip as passed.
+    has_installer = any(name.lower().endswith('.exe') and '-setup-' in name.lower() for name in build['artifacts'])
+    if has_installer != build['installerBuilt']:
+        errors.append('Installer inventory inconsistent')
+    if build['installerBuilt'] or has_installer:
+        upgrade_report = output / 'upgrade-smoke' / 'upgrade-smoke-result.json'
+        if not upgrade_report.is_file() or json.loads(upgrade_report.read_text(encoding='utf-8')).get('status') != 'passed':
+            errors.append('Installer upgrade-helper smoke not passed')
+    return errors
+
+
 def verify(output):
+    from PyInstaller.archive.readers import CArchiveReader
     root = Path(__file__).resolve().parent.parent
     asset_root = root / "ui-v3" if (root / "ui-v3" / "index.html").is_file() else root
     bundle = output / "dist" / "EnvManagerV3"
@@ -92,7 +103,8 @@ def verify(output):
     levels = {'EnvManagerV3.exe': execution_level(bundle / 'EnvManagerV3.exe')}
     if levels['EnvManagerV3.exe'] != 'asInvoker':
         errors.append('Main executable must remain asInvoker')
-    for name, digest in json.loads((output / 'build-result.json').read_text(encoding='utf-8'))['artifacts'].items():
+    build = json.loads((output / 'build-result.json').read_text(encoding='utf-8'))
+    for name, digest in build['artifacts'].items():
         path = bundle / 'EnvManagerV3.exe' if name == 'EnvManagerV3/EnvManagerV3.exe' else output / name
         if sha(path) != digest:
             errors.append(f"Artifact hash mismatch: {name}")
@@ -104,14 +116,13 @@ def verify(output):
                 errors.append(f'Wrong installer privilege manifest: {name}')
     if smoke.get("status") != "passed":
         errors.append("File smoke not passed")
-    upgrade_smoke = json.loads((output / "upgrade-smoke" / "upgrade-smoke-result.json").read_text(encoding="utf-8"))
-    if upgrade_smoke.get('status') != 'passed':
-        errors.append('Installer upgrade-helper smoke not passed')
+    errors += installer_smoke_errors(build, output)
     result = {"status": "passed" if not errors and not changed else "failed",
               "currentSourceMatchesStaged": not changed, "changedSourceFiles": changed,
               "errors": errors, "productionAssetsVerified": len(manifest["assets"]),
               "licenseFilesVerified": len(licenses["sha256"]), "bundleFilesVerified": len(files),
               "v3Modules": modules, "backend": "file", "hostInstallerExecuted": False}
+    result['installerUpgradeSmoke'] = build['upgradeValidation']['status']
     result['rulesSha256'] = rule_hash.hexdigest()
     result['peExecutionLevels'] = levels
     (output / "bundle-verification.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")

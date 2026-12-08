@@ -17,8 +17,8 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("环境变量方案管理器 · 独立桌面版")]
 [assembly: AssemblyProduct("EnvManager V3 Desktop")]
-[assembly: AssemblyVersion("3.1.0.0")]
-[assembly: AssemblyFileVersion("3.1.0.0")]
+[assembly: AssemblyVersion("3.1.1.0")]
+[assembly: AssemblyFileVersion("3.1.1.0")]
 
 internal sealed class DesktopWindow : Form {
     readonly string data, engine, mode;

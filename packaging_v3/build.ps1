@@ -48,7 +48,9 @@ try {
     Invoke-Checked $venvPython @('-B', (Join-Path $buildRoot 'prepare.py'), 'seal', '--bundle', $bundle)
     try {
         Invoke-Checked $venvPython @('-B', (Join-Path $buildRoot 'smoke.py'), '--exe', (Join-Path $bundle 'EnvManagerV3.exe'), '--evidence-dir', (Join-Path $runRoot 'smoke'))
-        Invoke-Checked $venvPython @('-B', (Join-Path $buildRoot 'smoke-upgrade.py'), '--exe', (Join-Path $bundle 'EnvManagerV3.exe'), '--evidence-dir', (Join-Path $runRoot 'upgrade-smoke'))
+        if (-not $BundleOnly) {
+            Invoke-Checked $venvPython @('-B', (Join-Path $buildRoot 'smoke-upgrade.py'), '--exe', (Join-Path $bundle 'EnvManagerV3.exe'), '--evidence-dir', (Join-Path $runRoot 'upgrade-smoke'))
+        }
     } finally {
         # Preserve artifacts + hashes with honest failed/passed evidence, even on a smoke failure.
         Invoke-Checked $venvPython @('-B', (Join-Path $buildRoot 'prepare.py'), 'finalize', '--bundle', $bundle, '--output', $runRoot)

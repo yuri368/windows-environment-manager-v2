@@ -1,14 +1,14 @@
-name: Publish desktop v3.1.0
+name: Publish desktop v3.1.1
 
 on:
   push:
-    tags: ['v3.1.0']
+    tags: ['v3.1.1']
 
 permissions: {}
 
 jobs:
   build:
-    if: github.repository == 'yuri368/windows-environment-manager-v2' && github.ref == 'refs/tags/v3.1.0' && github.event.created && !github.event.deleted
+    if: github.repository == 'yuri368/windows-environment-manager-v2' && github.ref == 'refs/tags/v3.1.1' && github.event.created && !github.event.deleted
     runs-on: windows-latest
     timeout-minutes: 35
     permissions:
@@ -30,7 +30,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=refs/tags/v3.1.0
+          tag=refs/tags/v3.1.1
           test "$(git cat-file -t "$tag")" = tag
           test "$(git rev-parse "$tag^{commit}")" = "$(git rev-parse HEAD)"
           test "$(git rev-parse "$GITHUB_SHA^{commit}")" = "$(git rev-parse HEAD)"
@@ -90,9 +90,10 @@ jobs:
           $rev = (git rev-parse HEAD).Trim()
           $desktop = "$env:RUNNER_TEMP/portable/EnvManagerDesktop"
           & ./packaging_v3/desktop/build-desktop.ps1 -EngineBuild $engineBuild.FullName -Destination $desktop -Revision $rev -Sdk $env:PINNED_WEBVIEW2
+          & ./packaging_v3/desktop/smoke-desktop.ps1 -Exe "$desktop/EnvManagerDesktop.exe"
           python packaging_v3/desktop/audit_portable.py $desktop
           $release = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/release"
-          $name = 'EnvManagerDesktop-3.1.0-windows-x64.zip'
+          $name = 'EnvManagerDesktop-3.1.1-windows-x64.zip'
           $zip = Join-Path $release.FullName $name
           [IO.Compression.ZipFile]::CreateFromDirectory($desktop, $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -101,28 +102,28 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: EnvManagerDesktop-v3.1.0
+          name: EnvManagerDesktop-v3.1.1
           path: |
-            ${{ runner.temp }}/release/EnvManagerDesktop-3.1.0-windows-x64.zip
+            ${{ runner.temp }}/release/EnvManagerDesktop-3.1.1-windows-x64.zip
             ${{ runner.temp }}/release/SHA256SUMS.txt
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
 
   publish:
-    if: github.repository == 'yuri368/windows-environment-manager-v2' && github.ref == 'refs/tags/v3.1.0' && github.event.created && !github.event.deleted
+    if: github.repository == 'yuri368/windows-environment-manager-v2' && github.ref == 'refs/tags/v3.1.1' && github.event.created && !github.event.deleted
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     concurrency:
-      group: desktop-release-v3.1.0
+      group: desktop-release-v3.1.1
       cancel-in-progress: false
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: EnvManagerDesktop-v3.1.0
+          name: EnvManagerDesktop-v3.1.1
           path: release
 
       - name: Check exact remote tag and main ancestry, then create release
@@ -136,7 +137,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$BUILT_REVISION" =~ ^[0-9a-f]{40}$ ]]
-          tag=v3.1.0
+          tag=v3.1.1
           object="$(gh api "repos/$GH_REPO/git/ref/tags/$tag")"
           test "$(jq -r .object.type <<< "$object")" = tag
           tag_id="$(jq -r .object.sha <<< "$object")"
@@ -150,7 +151,7 @@ jobs:
           main="$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)"
           status="$(gh api "repos/$GH_REPO/compare/$BUILT_REVISION...$main" --jq .status)"
           [[ "$status" == identical || "$status" == ahead ]]
-          zip=EnvManagerDesktop-3.1.0-windows-x64.zip
+          zip=EnvManagerDesktop-3.1.1-windows-x64.zip
           test -f "$zip" && test ! -L "$zip"
           test -f SHA256SUMS.txt && test ! -L SHA256SUMS.txt
           [[ "$(ls -A | wc -l)" -eq 2 ]]
@@ -162,8 +163,10 @@ jobs:
             exit 1
           fi
           gh release create "$tag" "$zip" SHA256SUMS.txt --repo "$GH_REPO" --verify-tag \
-            --title '环境变量方案管理器 v3.1.0 · Windows 独立桌面版' --notes-file - <<'NOTES'
+            --title '环境变量方案管理器 v3.1.1 · Windows 独立桌面版' --notes-file - <<'NOTES'
           ## 这次更新
+          v3.1.1 修正发布构建流程，补充便携 EXE 的隔离启动验证；桌面功能与 v3.1.0 相同。
+
           - 单层桌面窗口，根据显示器可用空间选择起始大小。
           - 历史记录按本地时间显示，窄窗口可读；原始时间仍可核对。
           - 修复编辑草稿、后台响应和审阅确认中的交互问题。

@@ -20,7 +20,7 @@ def check(folder):
     if {p.name for p in folder.iterdir()} != ROOT_FILES:
         raise ValueError("Unexpected or missing distribution root file")
     build = json.loads((folder/"desktop-build.json").read_text("utf-8-sig"))
-    if not re.fullmatch(r"3\.1\.0\+[0-9a-f]{7,40}",build["build"]):
+    if not re.fullmatch(r"3\.1\.1\+[0-9a-f]{7,40}",build["build"]):
         raise ValueError("Desktop build version missing")
     manifest = json.loads((folder/"engine/_internal/runtime-manifest.json").read_text("utf-8-sig"))
     if not manifest["node"]["source"].startswith("https://nodejs.org/dist/"):
