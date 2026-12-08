@@ -62,6 +62,25 @@ class ProductServiceTests(unittest.TestCase):
         self.assertEqual(len(self.service.history({})["items"]), 1)
         self.assertEqual(self.record(self.service.bootstrap()), record)
 
+    def test_partial_execution_reconciles_by_key_and_id_without_replaying(self):
+        record = self.record(self.imported())
+        self.service.environment.write("User", "Path", "A;A;%FIXTURE%;")
+        self.service.environment.write("System", "Path", "fixture-system")
+        self.service.update_selection(record, {"source": "自定义值", "raw": "B"})
+        receipt = self.service.plan({"kind": "apply", "recordIds": [record]})
+        review = self.service.review(receipt["planId"], {"version": receipt["version"], "digest": receipt["digest"]})
+        key = uuid.uuid4().hex
+        result = self.service.execute(receipt["planId"], {**review, "idempotencyKey": key})
+        self.assertEqual(result["status"], "applied_partial_intent")
+        self.assertEqual(self.service.environment.read("User", "Path")["raw"], "B;A;A;%FIXTURE%;")
+        self.assertEqual(self.service.environment.read("System", "Path")["raw"], "fixture-system")
+        self.service.close()
+        self.service = Service(self.root)
+        for found in (self.service.operation_by_key(key), self.service.operation(result["operationId"])):
+            self.assertEqual(found["status"], result["status"])
+            self.assertEqual(found["targets"], result["targets"])
+        self.assertEqual(len(self.service.history({})["items"]), 1)
+
     def test_review_updates_related_snapshot_without_writing(self):
         record = self.record(self.imported())
         receipt = self.service.plan({"kind": "apply", "recordIds": [record]})

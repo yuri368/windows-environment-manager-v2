@@ -581,12 +581,21 @@ class Service:
             raise ServiceError("INVALID_REQUEST", "计划标识不一致。")
         result = self.executor.execute({**body, "planId": plan_id})
         self.work.data = self.database.get("workspace", self.work.data)
+        result = self._public_operation_result(result)
+        result["state"] = self.bootstrap()
+        return result
+
+    @staticmethod
+    def _public_operation_result(stored):
+        # The journal records a committed transaction even when a protected
+        # element couldn't be removed. Every delivery path must tell the user
+        # which intent remains, including queries after a disconnect or restart.
+        result = deepcopy(stored)
         if result.get("status") == "committed" and any(
             issue.get("reason") in ("duplicate", "shared", "continuity")
             for target in result.get("targets", []) for issue in target["plan"].get("issues", [])
         ):
             result["status"] = "applied_partial_intent"
-        result["state"] = self.bootstrap()
         return result
 
     def _committed(self, receipt, result):
@@ -728,7 +737,7 @@ class Service:
         item = self.database.find_execution(request_key)
         if item is None:
             return {"status": "not_found", "idempotencyKey": request_key}
-        return deepcopy(item["body"].get("result", {"status": item["status"], "operationId": item["id"]}))
+        return self._public_operation_result(item["body"].get("result", {"status": item["status"], "operationId": item["id"]}))
 
     def _recovery_targets(self, intent):
         pending = next((item for item in self.database.unfinished() if item["id"] == intent.get("operationId")), None)

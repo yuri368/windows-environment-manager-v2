@@ -340,15 +340,17 @@ function previewRowMarkup(r,kind,index){
  return `<section class="diffrow value-link-group review-row" data-preview-index="${index}" data-review-key="${esc(target)}" data-review-state="${state.kind}"><div class="k review-row-heading" tabindex="-1" data-review-control="heading"><strong>${esc(r.v.name)}</strong><span class="scope-chip" data-scope="${r.scope==='User'?'user':'system'}">${r.scope==='User'?'用户':'系统'}</span><span class="review-state">${state.label}</span><span class="review-source">${sources} · ${meta}</span></div>${ordering?'<p class="banner warn review-limitation">请先确认此目标的自定义排序，再重新审阅服务端计划。</p>':''}${kind!=='应用'?'<p class="review-limitation">此计划由服务端根据持久历史及当前环境生成。</p>':''}${reviewIssueMarkup(r.plan)}${state.blocked||state.retained.length?`<button class="textbtn review-return" data-review-control="return">返回工作台检查 →</button>`:''}<div class="preview-flow"><section><span class="flow-label">Windows 当前</span>${before}</section><i class="flow-arrow ic ic-arrow" aria-hidden="true"></i><section><span class="flow-label">${kind==='应用'?'目标结果 · 尚未应用':'操作说明'}</span>${after}</section></div><details class="raw-disclosure"><summary data-review-control="raw">完整原始字符串</summary><div class="pair del"><span>Windows 当前</span><span data-preview-before></span></div><div class="pair add"><span>${kind==='应用'?'目标结果':'操作说明'}</span><span data-preview-after></span></div></details>${r.plan&&planSummary(r.plan)?`<p class="plan-summary">${esc(planSummary(r.plan))}</p>`:''}</section>`;
 }
 function renderWindowsUI() {
-  const items=Object.keys(windows).sort();
+  const snapshots=new Map(productState.snapshots.filter(s=>s.exists&&s.supported!==false).map(s=>[key(s),s]));
+  const items=[...snapshots.keys()].sort();
   const wholeFor=k=>workingApps.some(a=>a.profiles.some(p=>p.vars.some(v=>key(v)===k&&v.special)));
   $('screen').innerHTML=`<div class="fullpage windows-page" style="width:100%"><div class="pageh"><div><h2>Windows 环境</h2><p>点击元素直接编辑 · 方向键定位元素</p></div><span class="tag neutral">${items.length} 项变量</span></div>
     <table class="outline-table"><thead><tr><th style="width:88px">作用域</th><th style="width:170px">变量</th><th>Windows 当前值</th><th style="width:104px">操作</th></tr></thead><tbody>${items.map((k,index)=>
-      `<tr><td><span class="scope-chip" data-scope="${k.startsWith('User')?'user':'system'}">${k.startsWith('User')?'用户':'系统'}</span></td><td><strong>${esc(k.split('|')[1])}</strong></td><td><div class="codevalue value-stream windows-current" tabindex="-1" role="group" aria-label="${esc(k.split('|')[1])} 当前值" data-windows-value="${esc(k)}">${WindowsElements.staticMarkup(windows[k],{whole:wholeFor(k),comparison:true,interactive:true})}</div><pre class="windows-raw-value" id="windowsRaw${index}" data-windows-raw="${esc(k)}" hidden></pre></td><td class="windows-actions"><button class="textbtn" data-windows-edit="${esc(k)}">编辑</button><button class="textbtn" data-windows-show-raw="${esc(k)}" aria-controls="windowsRaw${index}" aria-expanded="false">原文</button></td></tr>`
+      `<tr><td><span class="scope-chip" data-scope="${k.startsWith('User')?'user':'system'}">${k.startsWith('User')?'用户':'系统'}</span></td><td><strong>${esc(snapshots.get(k).name)}</strong></td><td><div class="codevalue value-stream windows-current" tabindex="-1" role="group" aria-label="${esc(snapshots.get(k).name)} 当前值" data-windows-value="${esc(k)}">${WindowsElements.staticMarkup(windows[k],{whole:wholeFor(k),comparison:true,interactive:true})}</div><pre class="windows-raw-value" id="windowsRaw${index}" data-windows-raw="${esc(k)}" hidden></pre></td><td class="windows-actions"><button class="textbtn" data-windows-edit="${esc(k)}">编辑</button><button class="textbtn" data-windows-show-raw="${esc(k)}" aria-controls="windowsRaw${index}" aria-expanded="false">原文</button></td></tr>`
     ).join('')}</tbody></table></div>`;
-  const open=(k,index=null)=>{
-    const [scope,name]=k.split('|');openWindowsElements(scope,name,[],wholeFor(k));
-    if(index!==null)$('modal').querySelectorAll('.element-row .element-input')[index]?.focus();
+  const open=async(k,index=null)=>{
+    const {scope,name,revision}=snapshots.get(k);
+    const session=await openWindowsElements(scope,name,[],wholeFor(k));
+    if(index!==null&&session?.snapshot.revision===revision)$('modal').querySelectorAll('.element-row .element-input')[index]?.focus();
   };
   $('screen').querySelectorAll('[data-windows-value]').forEach(el=>{
     const k=el.dataset.windowsValue;
@@ -861,7 +863,7 @@ function renderPreview(){
   const scroll=body.scrollTop,expanded=[...body.querySelectorAll('[data-review-key] .raw-disclosure[open]')].map(e=>e.closest('[data-review-key]').dataset.reviewKey);
   $('dialogTitle').textContent=action.title;$('previewMeta').textContent=`${rows.length} 个环境目标 · 预览版本 ${receipt.version}`;
   body.innerHTML=reviewSummaryMarkup(rows,'应用',!!action.updated,receipt.version)+reviewTargetNav(rows,'应用')+rows.map((r,i)=>previewRowMarkup(r,'应用',i)).join('')+(receipt.issues?.length?reviewIssueMarkup({issues:receipt.issues}):'');
-  body.querySelectorAll('[data-preview-index]').forEach(el=>{const r=rows[+el.dataset.previewIndex];el.querySelector('[data-preview-before]').textContent=r.before===undefined?'（不存在）':r.before;el.querySelector('[data-preview-after]').textContent=r.after===undefined?'（不存在）':r.after===''?'（空字符串）':r.after;if(expanded.includes(el.dataset.reviewKey))el.querySelector('.raw-disclosure').open=true;
+  body.querySelectorAll('[data-preview-index]').forEach(el=>{const r=rows[+el.dataset.previewIndex];el.querySelector('[data-preview-before]').textContent=r.before===undefined?'（不存在）':r.before===''?'（空字符串）':r.before;el.querySelector('[data-preview-after]').textContent=r.after===undefined?'（不存在）':r.after===''?'（空字符串）':r.after;if(expanded.includes(el.dataset.reviewKey))el.querySelector('.raw-disclosure').open=true;
     const beforeType=r.baseSnapshot.type,afterType=r.plan.after.type,heading=el.querySelector('.review-row-heading');
     heading.title='注册表类型：'+(afterType||beforeType||'不存在');
     if(beforeType!==afterType||!r.baseSnapshot.exists){const type=document.createElement('span');type.className='sub mini';type.textContent='类型：'+(beforeType||'不存在')+' → '+(afterType||'删除变量');heading.append(type);}
@@ -893,15 +895,22 @@ async function confirmPreview(){
       action.reviewToken=result.reviewToken;return;
     }
     const result=await API.execute(receipt,action.reviewToken);action.reviewToken=null;
+    let snapshotWarning='';
     if(result.state)acceptBootstrap(result.state);
+    else if(['committed','verified','applied_partial_intent'].includes(result.status)){
+      // Reconciled receipts don't carry a bootstrap. The write is already final;
+      // a failed read must never invite a second execution.
+      try{acceptBootstrap(await API.request('/bootstrap'));}
+      catch{snapshotWarning='；未能刷新界面，请手动刷新';}
+    }
     if(modalAction!==action)return;
     if(result.status==='preview_updated'){replacePreview(action,result.plan||result.replacementPlan);return;}
     if(['committed','verified'].includes(result.status)){
-      if(manualReview){restoreManual(true);return;}
-      action.busy=false;closeModal();render();notify('计划已执行并核验');
+      if(manualReview){restoreManual(true);if(snapshotWarning)notify('编辑已执行'+snapshotWarning);return;}
+      action.busy=false;closeModal();render();notify('计划已执行并核验'+snapshotWarning);
     }else if(result.status==='applied_partial_intent'){
       if(manualReview){action.error='安全部分已执行，未完成意图保留。';return;}
-      action.busy=false;closeModal();render();notify('安全部分已执行；未解决的输入与删除意图仍保留');
+      action.busy=false;closeModal();render();notify('安全部分已执行；未解决的输入与删除意图仍保留'+snapshotWarning);
     }else{action.error=result.message||result.error?.message||result.code||`执行状态：${result.status}，当前输入保留。`;if(API.pendingKey())action.error+=' 请查询原操作，勿重新执行。';}
   }catch(error){action.error=error.message;if(error.operationKey)action.error+=' 执行结果未知，必须查询原操作。';}
   finally{action.busy=false;if(modalAction===action)renderPreview();renderOperationStatus();}
@@ -954,6 +963,7 @@ async function openWindowsElements(scope,name,selectedValues=[],whole=false,mode
     const label=document.createElement('label');label.className='mini';label.innerHTML='类型 <select id="manualRegistryType"><option>REG_SZ</option><option>REG_EXPAND_SZ</option></select>';root.querySelector('.elements-toolbar-actions').prepend(label);$('manualRegistryType').value=server.type;
     $('manualRegistryType').onchange=()=>{root.querySelector('#applyElements').disabled=false;};
     if(create){root.querySelector('#addElement').click();}
+    return server;
   }catch(error){report(error);}
 }
 function renderWindows(){
@@ -1004,8 +1014,10 @@ async function resumeOperation(){
   if(result.state)acceptBootstrap(result.state);else acceptBootstrap(await API.request('/bootstrap'));
   if(modalAction&&result.status==='preview_updated')replacePreview(modalAction,result.plan||result.replacementPlan);
   else if(['committed','verified'].includes(result.status)){if(manualReview)restoreManual(true);else{closeModal();render();}}
-  else if(modalAction){modalAction.error=result.message||`操作状态：${result.status}`;renderPreview();}
-  notify('原操作状态：'+result.status);renderOperationStatus();
+  else if(result.status==='applied_partial_intent'){
+    if(manualReview)restoreManual(false);else{closeModal();render();}
+  }else if(modalAction){modalAction.error=result.message||`操作状态：${result.status}`;renderPreview();}
+  notify(result.status==='applied_partial_intent'?'安全部分已执行；未解决的输入与删除意图仍保留':'原操作状态：'+result.status);renderOperationStatus();
 }
 async function refreshEnvironment(){
   if(quitPhase!=='open')return;
